@@ -82,6 +82,20 @@
   .smart-toggle{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);font-weight:500;cursor:pointer;padding:2px 0;}
   .smart-toggle input{width:18px;height:18px;accent-color:var(--accent);}
 
+  .unit-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;}
+  .unit-btn{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:9px 2px;text-align:center;cursor:pointer;font-family:inherit;transition:transform .12s ease,background .12s ease,border-color .12s ease,box-shadow .12s ease;}
+  .unit-btn .u-num{display:block;font-weight:700;font-size:15px;color:var(--ink);line-height:1.1;}
+  .unit-btn .u-cnt{display:block;font-size:10px;color:var(--ink-soft);margin-top:2px;}
+  .unit-btn:active{transform:translateY(1px);}
+  .unit-btn.on{background:var(--accent);border-color:var(--accent);box-shadow:0 4px 12px rgba(217,108,63,.28);}
+  .unit-btn.on .u-num,.unit-btn.on .u-cnt{color:#fff;}
+  .unit-btn.empty{border-style:dashed;opacity:.55;}
+  .unit-btn.all{grid-column:1 / -1;}
+
+  .delay-row{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;color:var(--ink-soft);}
+  .delay-row input[type=range]{flex:1;accent-color:var(--accent);}
+  .delay-val{min-width:52px;text-align:right;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;}
+
   .btn-row{display:flex;flex-direction:column;gap:12px;margin-top:2px;}
   .btn{border:none;border-radius:14px;font-family:inherit;font-weight:700;font-size:17px;padding:16px;cursor:pointer;transition:transform .12s ease,background .15s ease,opacity .15s ease;text-align:center;}
   .btn:active{transform:translateY(1px);}
@@ -183,6 +197,12 @@
   .unit-row{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-soft);}
   .unit-row select{flex:1;border:1px solid var(--line);border-radius:12px;background:#fff;padding:10px 12px;font-size:15px;color:var(--ink);font-family:inherit;}
 
+  .browse-list{display:flex;flex-direction:column;gap:8px;}
+  .browse-item{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fbf7ee;}
+  .browse-item .b-idx{flex:none;font-size:12px;color:var(--ink-soft);font-weight:600;min-width:20px;text-align:right;}
+  .browse-item .b-w{font-family:Georgia,serif;font-size:16px;font-weight:700;overflow-wrap:anywhere;flex:1;min-width:0;}
+  .browse-item .b-m{font-size:14px;color:var(--accent-deep);font-weight:600;flex:none;max-width:45%;text-align:right;}
+
   .manage-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;}
   .manage-item .mi-l{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1;}
   .manage-item .mi-w{font-family:Georgia,serif;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44%;}
@@ -236,8 +256,13 @@
         </div>
 
         <div class="field">
-          <label for="unitSelect">刷题单元</label>
-          <select id="unitSelect"></select>
+          <label>刷题单元</label>
+          <div class="unit-grid" id="unitGrid"></div>
+        </div>
+
+        <div class="btn-row" style="flex-direction:row;gap:10px;margin-top:0;">
+          <button class="btn btn-secondary btn-sm" id="browseBtn" style="flex:1;">浏览本单元</button>
+          <button class="btn btn-secondary btn-sm" id="exportHomeBtn" style="flex:1;">导出本单元</button>
         </div>
 
         <div class="field">
@@ -249,6 +274,16 @@
             <option value="30">30 题</option>
             <option value="50">50 题</option>
           </select>
+        </div>
+
+        <div class="field">
+          <label>先出单词，稍后再出选项</label>
+          <label class="smart-toggle"><input type="checkbox" id="firstWordToggle"> 开启（先看单词思考，稍后再看选项）</label>
+          <div class="delay-row hidden" id="delayWrap">
+            <span>延迟</span>
+            <input type="range" id="delayRange" min="0.5" max="2" step="0.1">
+            <span class="delay-val" id="delayValue">1.0 秒</span>
+          </div>
         </div>
 
         <div class="field">
@@ -371,8 +406,20 @@
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
+  <!-- 浏览弹窗 -->
+  <div class="overlay hidden" id="browseModal">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h3 id="browseTitle">本单元</h3>
+        <button class="close-btn" id="browseClose">×</button>
+      </div>
+      <div class="sheet-body">
+        <div class="browse-list" id="browseList"></div>
+      </div>
+    </div>
+  </div>
 
+  <div class="toast" id="toast"></div>
 <script>
 // ===================== 默认内容（首次使用） =====================
 const DEFAULT_WORDS = [
@@ -392,7 +439,7 @@ const DEFAULT_PHRASES = [
 
 const WORD_KEY = "wordQuiz.bank.v1";
 const PHRASE_KEY = "wordQuiz.phrases.v1";
-const UNIT_COUNT = 10;
+const UNIT_COUNT = 20;
 
 const GENERIC_MEANINGS = ["放弃","获得","适应","准确的","重要的","不同的","相似的","增加","减少","坚持","选择","提供","接受","表达","影响","发展","理解","完成","保持","改变"];
 const GENERIC_PHRASE_MEANINGS = ["期待","放弃","尽快","参加","习惯于","为了","突然","毕竟","顺便","无论如何"];
@@ -438,6 +485,8 @@ let wrongSet = new Set();
 let unknownSet = new Set();
 let pendingWords = [];
 let sessionReviewWords = [];   // 本次测验后待复习的内容
+let showOptTimer = null;       // 「先出单词」的延迟计时器
+let currentUnit = store.getItem("wordQuiz.unit") || "all";
 
 // ===================== 存储 =====================
 function currentKey(){ return mode === "word" ? WORD_KEY : PHRASE_KEY; }
@@ -515,7 +564,29 @@ function parseTextToItems(text){
 }
 
 // ===================== 首页 =====================
-function getUnit(){ return $("unitSelect").value; }
+function getUnit(){ return currentUnit; }
+function renderUnitGrid(){
+  const grid = $("unitGrid");
+  grid.innerHTML = "";
+  const allBtn = document.createElement("button");
+  allBtn.className = "unit-btn all" + (currentUnit === "all" ? " on" : "");
+  allBtn.innerHTML = `<span class="u-num">全部单元</span><span class="u-cnt">${bank.length} 个</span>`;
+  allBtn.addEventListener("click", () => selectUnit("all"));
+  grid.appendChild(allBtn);
+  for(let u = 1; u <= UNIT_COUNT; u++){
+    const cnt = bank.filter(w => (w.unit||1) === u).length;
+    const b = document.createElement("button");
+    b.className = "unit-btn" + (currentUnit === String(u) ? " on" : "") + (cnt === 0 ? " empty" : "");
+    b.innerHTML = `<span class="u-num">${u}</span><span class="u-cnt">${cnt} 个</span>`;
+    b.addEventListener("click", () => selectUnit(String(u)));
+    grid.appendChild(b);
+  }
+}
+function selectUnit(u){
+  currentUnit = u;
+  store.setItem("wordQuiz.unit", u);
+  renderHome();
+}
 function unitPool(){
   const u = getUnit();
   return bank.filter(w => u === "all" || String(w.unit||1) === u);
@@ -526,6 +597,14 @@ function renderHome(){
   $("quizSizeSelect").value = store.getItem("wordQuiz.size") || "all";
   $("smartSelect").checked = store.getItem("wordQuiz.smart") !== "0";
   $("autoSelect").value = String(getAutoSeconds());
+
+  const fwOn = firstWordEnabled();
+  $("firstWordToggle").checked = fwOn;
+  const dv = getFirstDelay();
+  $("delayRange").value = String(dv);
+  $("delayValue").textContent = dv.toFixed(1) + " 秒";
+  $("delayWrap").classList.toggle("hidden", !fwOn);
+
   const markedCount = bank.filter(w => w.marked).length;
   const mb = $("markedBtn");
   if(markedCount === 0){
@@ -533,6 +612,7 @@ function renderHome(){
   } else {
     mb.textContent = `复习收藏（${markedCount} 个）`;
   }
+  renderUnitGrid();
 }
 function getQuizSize(){
   const v = $("quizSizeSelect").value;
@@ -541,6 +621,12 @@ function getQuizSize(){
 function getAutoSeconds(){
   const v = parseInt(store.getItem("wordQuiz.auto") || "4", 10);
   return isNaN(v) ? 4 : v;
+}
+function firstWordEnabled(){ return store.getItem("wordQuiz.firstWord") === "1"; }
+function getFirstDelay(){
+  const v = parseFloat(store.getItem("wordQuiz.delay") || "1");
+  if(isNaN(v) || v < 0.5) return 1;
+  return v > 2 ? 2 : v;
 }
 function setMode(m){
   if(mode === m) return;
@@ -614,6 +700,27 @@ function confirmImport(){
 // ===================== 管理 =====================
 function openManageModal(){ renderManage(); $("manageModal").classList.remove("hidden"); }
 function closeManageModal(){ $("manageModal").classList.add("hidden"); }
+
+// ===================== 浏览 =====================
+function openBrowseModal(){ renderBrowse(); $("browseModal").classList.remove("hidden"); }
+function closeBrowseModal(){ $("browseModal").classList.add("hidden"); }
+function renderBrowse(){
+  const pool = unitPool();
+  const u = getUnit();
+  $("browseTitle").textContent = (u === "all" ? "全部单元" : `第 ${u} 单元`) + `（${pool.length} 个）`;
+  const list = $("browseList");
+  list.innerHTML = "";
+  if(pool.length === 0){
+    list.innerHTML = `<div class="empty-hint">本单元还没有内容，点「＋ 导入」添加吧。</div>`;
+    return;
+  }
+  pool.forEach((w, i) => {
+    const item = document.createElement("div");
+    item.className = "browse-item";
+    item.innerHTML = `<span class="b-idx">${i+1}</span><span class="b-w">${esc(w.text)}${w.phonetic ? ` <span style="color:#6b6355;font-size:12px;font-weight:400;">${esc(w.phonetic)}</span>` : ""}</span><span class="b-m">${esc(w.meaning)}</span>`;
+    list.appendChild(item);
+  });
+}
 function renderManage(){
   const f = $("manageUnitFilter").value;
   const rows = [];
@@ -730,6 +837,7 @@ function applyQFont(el, text){
 
 function renderQuestion(){
   stopAutoNext();
+  clearTimeout(showOptTimer); showOptTimer = null;
   answered = false;
   currentWord = quizWords[idx];
   currentWord.reviewCount = (currentWord.reviewCount || 0) + 1;
@@ -748,16 +856,27 @@ function renderQuestion(){
   const options = shuffle([currentWord.meaning, ...buildDistractors(currentWord)]);
   const box = $("options");
   box.innerHTML = "";
-  options.forEach((opt, i) => {
-    const btn = document.createElement("button");
-    btn.className = "opt";
-    btn.innerHTML = `<span class="key">${KEYS[i]}</span><span>${esc(opt)}</span>`;
-    btn.addEventListener("click", () => onChoose(btn, opt));
-    box.appendChild(btn);
-  });
+  const reveal = function(){
+    box.innerHTML = "";
+    options.forEach((opt, i) => {
+      const btn = document.createElement("button");
+      btn.className = "opt";
+      btn.innerHTML = `<span class="key">${KEYS[i]}</span><span>${esc(opt)}</span>`;
+      btn.addEventListener("click", () => onChoose(btn, opt));
+      box.appendChild(btn);
+    });
+    box.classList.remove("hidden");
+    updateDontKnowBtn();
+  };
 
   $("nextBtn").classList.add("hidden");
-  updateDontKnowBtn();
+  if(firstWordEnabled()){
+    box.classList.add("hidden");
+    $("dontKnowBtn").classList.add("hidden");
+    showOptTimer = setTimeout(reveal, getFirstDelay() * 1000);
+  } else {
+    reveal();
+  }
 }
 
 function onChoose(btn, chosen){
@@ -894,11 +1013,6 @@ function showResult(){
 }
 
 // ===================== 初始化下拉 =====================
-function initUnitSelect(){
-  $("unitSelect").innerHTML = `<option value="all">全部单元</option>` +
-    Array.from({length: UNIT_COUNT}, (_,i) => `<option value="${i+1}">第 ${i+1} 单元</option>`).join("");
-  $("unitSelect").value = store.getItem("wordQuiz.unit") || "all";
-}
 function initImportUnitSelect(){
   $("importUnitSelect").innerHTML = Array.from({length: UNIT_COUNT}, (_,i) => `<option value="${i+1}">第 ${i+1} 单元</option>`).join("");
 }
@@ -910,7 +1024,6 @@ function initManageUnitFilter(){
 // ===================== 事件绑定 =====================
 $("modeWordBtn").addEventListener("click", () => setMode("word"));
 $("modePhraseBtn").addEventListener("click", () => setMode("phrase"));
-$("unitSelect").addEventListener("change", e => { store.setItem("wordQuiz.unit", e.target.value); renderHome(); });
 
 $("startBtn").addEventListener("click", startQuiz);
 $("markedBtn").addEventListener("click", startMarkedQuiz);
@@ -933,6 +1046,24 @@ $("importClose").addEventListener("click", closeImportModal);
 $("manageBtn").addEventListener("click", openManageModal);
 $("manageClose").addEventListener("click", closeManageModal);
 $("manageUnitFilter").addEventListener("change", renderManage);
+$("browseBtn").addEventListener("click", openBrowseModal);
+$("browseClose").addEventListener("click", closeBrowseModal);
+
+$("exportHomeBtn").addEventListener("click", () => {
+  const pool = unitPool();
+  if(pool.length === 0){ toast("本单元没有可导出的内容"); return; }
+  const text = pool.map(w => `${w.text}——${w.meaning}`).join("\n");
+  copyText(text).then(() => toast(`已复制本单元 ${pool.length} 条`)).catch(() => toast("复制失败"));
+});
+
+$("firstWordToggle").addEventListener("change", e => {
+  store.setItem("wordQuiz.firstWord", e.target.checked ? "1" : "0");
+  $("delayWrap").classList.toggle("hidden", !e.target.checked);
+});
+$("delayRange").addEventListener("input", e => {
+  store.setItem("wordQuiz.delay", e.target.value);
+  $("delayValue").textContent = parseFloat(e.target.value).toFixed(1) + " 秒";
+});
 
 $("parseBtn").addEventListener("click", parsePending);
 $("confirmImportBtn").addEventListener("click", confirmImport);
@@ -972,12 +1103,11 @@ $("quizSizeSelect").addEventListener("change", e => store.setItem("wordQuiz.size
 $("smartSelect").addEventListener("change", e => store.setItem("wordQuiz.smart", e.target.checked ? "1" : "0"));
 $("autoSelect").addEventListener("change", e => store.setItem("wordQuiz.auto", e.target.value));
 
-[$("importModal"), $("manageModal")].forEach(ov => {
+[$("importModal"), $("manageModal"), $("browseModal")].forEach(ov => {
   ov.addEventListener("click", e => { if(e.target === ov) ov.classList.add("hidden"); });
 });
 
 // ===================== 初始化 =====================
-initUnitSelect();
 initImportUnitSelect();
 initManageUnitFilter();
 renderHome();
