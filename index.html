@@ -120,6 +120,8 @@
   .q-word{font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:clamp(34px,11vw,52px);line-height:1.1;color:var(--ink);letter-spacing:-.01em;word-break:break-word;overflow-wrap:anywhere;}
   .q-word.sm{font-size:clamp(26px,8.5vw,40px);}
   .q-word.xs{font-size:clamp(20px,6.5vw,30px);}
+  .q-word.sentence{font-size:clamp(18px,5.5vw,26px);font-weight:600;line-height:1.45;}
+  .q-word .hl{color:var(--accent-deep);background:var(--warn-bg);border-radius:4px;padding:0 3px;font-weight:700;}
   .icon-btn{flex:none;width:42px;height:42px;border-radius:12px;border:1.5px solid var(--line);background:var(--paper);font-size:20px;cursor:pointer;display:grid;place-items:center;transition:all .12s ease;line-height:1;}
   .icon-btn:hover{border-color:var(--accent);}
   .icon-btn.marked{color:var(--accent);border-color:var(--accent);background:var(--warn-bg);}
@@ -260,9 +262,19 @@
           <div class="unit-grid" id="unitGrid"></div>
         </div>
 
-        <div class="btn-row" style="flex-direction:row;gap:10px;margin-top:0;">
-          <button class="btn btn-secondary btn-sm" id="browseBtn" style="flex:1;">浏览本单元</button>
-          <button class="btn btn-secondary btn-sm" id="exportHomeBtn" style="flex:1;">导出本单元</button>
+        <div class="btn-row" style="flex-direction:row;flex-wrap:wrap;gap:10px;margin-top:0;">
+          <button class="btn btn-secondary btn-sm" id="browseBtn" style="flex:1;min-width:45%;">浏览本单元</button>
+          <button class="btn btn-secondary btn-sm" id="exportHomeBtn" style="flex:1;min-width:45%;">导出本单元</button>
+          <button class="btn btn-ghost btn-sm" id="refreshExampleBtn" style="flex:1 1 100%;">刷新本单元例句</button>
+        </div>
+
+        <div class="field" id="quizModeField">
+          <label>测验模式</label>
+          <div class="seg">
+            <button id="modeEn2zh" class="on">英选汉</button>
+            <button id="modeZh2en">汉选英</button>
+            <button id="modeSentence">例句</button>
+          </div>
         </div>
 
         <div class="field">
@@ -423,10 +435,10 @@
 <script>
 // ===================== 默认内容（首次使用） =====================
 const DEFAULT_WORDS = [
-  { text:"abandon", meaning:"放弃", note:"", phonetic:"/əˈbændən/", unit:1 },
-  { text:"accurate", meaning:"准确的", note:"", phonetic:"/ˈækjərət/", unit:1 },
-  { text:"acquire", meaning:"获得", note:"", phonetic:"/əˈkwaɪər/", unit:1 },
-  { text:"adapt", meaning:"适应", note:"", phonetic:"/əˈdæpt/", unit:1 }
+  { text:"abandon", meaning:"放弃", note:"", phonetic:"/əˈbændən/", unit:1, example:"He decided to abandon the plan and start over." },
+  { text:"accurate", meaning:"准确的", note:"", phonetic:"/ˈækjərət/", unit:1, example:"The report is accurate in every detail." },
+  { text:"acquire", meaning:"获得", note:"", phonetic:"/əˈkwaɪər/", unit:1, example:"You can acquire new skills through practice." },
+  { text:"adapt", meaning:"适应", note:"", phonetic:"/əˈdæpt/", unit:1, example:"Animals must adapt to their environment." }
 ];
 const DEFAULT_PHRASES = [
   { text:"look forward to", meaning:"期待；盼望", note:"", unit:1 },
@@ -443,6 +455,19 @@ const UNIT_COUNT = 20;
 
 const GENERIC_MEANINGS = ["放弃","获得","适应","准确的","重要的","不同的","相似的","增加","减少","坚持","选择","提供","接受","表达","影响","发展","理解","完成","保持","改变"];
 const GENERIC_PHRASE_MEANINGS = ["期待","放弃","尽快","参加","习惯于","为了","突然","毕竟","顺便","无论如何"];
+const GENERIC_EN_TEXTS = ["abandon","accept","achieve","acquire","adapt","agree","allow","answer","apply","arrive"];
+
+// 例句模板：{W} 会被替换成目标单词，点击「刷新例句」时随机换一条，避免背熟
+const SENTENCE_TEMPLATES = [
+  "The word \"{W}\" appears in today's reading passage.",
+  "Can you use \"{W}\" in a sentence of your own?",
+  "\"{W}\" is one of the new words we are learning.",
+  "The teacher wrote \"{W}\" on the blackboard.",
+  "I wrote \"{W}\" down in my notebook to memorize it.",
+  "Pay attention to the word \"{W}\" in this lesson.",
+  "\"{W}\" is marked as a key word in the text.",
+  "Let's review the word \"{W}\" once more."
+];
 
 const KEYS = ["A","B","C","D"];
 
@@ -487,6 +512,8 @@ let pendingWords = [];
 let sessionReviewWords = [];   // 本次测验后待复习的内容
 let showOptTimer = null;       // 「先出单词」的延迟计时器
 let currentUnit = store.getItem("wordQuiz.unit") || "all";
+let quizMode = store.getItem("wordQuiz.quizMode") || "en2zh";  // en2zh | zh2en | sentence
+let currentCorrect = "";       // 当前题目的正确答案（用于判定与高亮）
 
 // ===================== 存储 =====================
 function currentKey(){ return mode === "word" ? WORD_KEY : PHRASE_KEY; }
@@ -502,7 +529,14 @@ function loadBank(){
   try {
     const arr = JSON.parse(raw);
     if(!Array.isArray(arr)) return [];
-    return arr.map(w => ({ ...w, text: w.text || w.word || "", unit: w.unit || 1, reviewCount: w.reviewCount || 0, marked: !!w.marked }));
+    let changed = false;
+    const out = arr.map(w => {
+      const o = { ...w, text: w.text || w.word || "", unit: w.unit || 1, reviewCount: w.reviewCount || 0, marked: !!w.marked };
+      if(mode === "word" && !o.example){ o.example = genExample(o.text); changed = true; }
+      return o;
+    });
+    if(changed) store.setItem(key, JSON.stringify(out));
+    return out;
   } catch(e){ return []; }
 }
 function saveBank(){ store.setItem(currentKey(), JSON.stringify(bank)); }
@@ -612,6 +646,9 @@ function renderHome(){
   } else {
     mb.textContent = `复习收藏（${markedCount} 个）`;
   }
+  $("quizModeField").classList.toggle("hidden", mode !== "word");
+  $("refreshExampleBtn").classList.toggle("hidden", mode !== "word");
+  updateModeButtons();
   renderUnitGrid();
 }
 function getQuizSize(){
@@ -627,6 +664,13 @@ function getFirstDelay(){
   const v = parseFloat(store.getItem("wordQuiz.delay") || "1");
   if(isNaN(v) || v < 0.5) return 1;
   return v > 2 ? 2 : v;
+}
+function getQuizMode(){ return mode === "word" ? quizMode : "en2zh"; }
+function setQuizMode(m){ quizMode = m; store.setItem("wordQuiz.quizMode", m); updateModeButtons(); }
+function updateModeButtons(){
+  $("modeEn2zh").classList.toggle("on", quizMode === "en2zh");
+  $("modeZh2en").classList.toggle("on", quizMode === "zh2en");
+  $("modeSentence").classList.toggle("on", quizMode === "sentence");
 }
 function setMode(m){
   if(mode === m) return;
@@ -685,7 +729,11 @@ function confirmImport(){
   const unit = parseInt($("importUnitSelect").value, 10) || 1;
   const valid = pendingWords
     .filter(w => w.text && w.text.trim() && w.meaning && w.meaning.trim())
-    .map(w => ({ text:w.text.trim(), meaning:w.meaning.trim(), note:"", phonetic:"", reviewCount:0, marked:false, unit }));
+    .map(w => {
+      const item = { text:w.text.trim(), meaning:w.meaning.trim(), note:"", phonetic:"", reviewCount:0, marked:false, unit };
+      if(mode === "word"){ item.example = genExample(item.text); }
+      return item;
+    });
   if(valid.length === 0){ toast("没有可导入的有效内容"); return; }
   const existing = new Set(bank.map(w => w.text.toLowerCase()));
   let added = 0;
@@ -704,6 +752,13 @@ function closeManageModal(){ $("manageModal").classList.add("hidden"); }
 // ===================== 浏览 =====================
 function openBrowseModal(){ renderBrowse(); $("browseModal").classList.remove("hidden"); }
 function closeBrowseModal(){ $("browseModal").classList.add("hidden"); }
+function refreshExamples(){
+  const pool = unitPool();
+  if(pool.length === 0){ toast("本单元没有单词，无法刷新例句"); return; }
+  pool.forEach(w => { w.example = genExample(w.text); });
+  saveBank();
+  toast(`已刷新本单元 ${pool.length} 个单词的例句`);
+}
 function renderBrowse(){
   const pool = unitPool();
   const u = getUnit();
@@ -821,6 +876,31 @@ function buildDistractors(correct){
   for(const g of fallback){ if(uniq.length >= 3) break; if(g !== correct.meaning && uniq.indexOf(g) < 0) uniq.push(g); }
   return uniq.slice(0, 3);
 }
+function buildTextDistractors(correct){
+  const others = bank.filter(w => w.text.toLowerCase() !== correct.text.toLowerCase()).map(w => w.text);
+  const uniq = [];
+  for(const t of others){ if(t.toLowerCase() !== correct.text.toLowerCase() && uniq.indexOf(t) < 0) uniq.push(t); }
+  shuffle(uniq);
+  for(const g of GENERIC_EN_TEXTS){ if(uniq.length >= 3) break; if(g.toLowerCase() !== correct.text.toLowerCase() && uniq.indexOf(g) < 0) uniq.push(g); }
+  return uniq.slice(0, 3);
+}
+
+// ===================== 例句 =====================
+function escapeReg(s){ return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function genExample(word){
+  const t = SENTENCE_TEMPLATES[Math.floor(Math.random() * SENTENCE_TEMPLATES.length)];
+  return t.split("{W}").join(word);
+}
+function highlightExample(sentence, word){
+  if(!sentence){ return esc(word); }
+  const wl = String(word).toLowerCase();
+  const idx = String(sentence).toLowerCase().indexOf(wl);
+  if(idx < 0){ return esc(sentence) + ' <span class="hl">' + esc(word) + '</span>'; }
+  const before = esc(sentence.slice(0, idx));
+  const matched = esc(sentence.slice(idx, idx + String(word).length));
+  const after = esc(sentence.slice(idx + String(word).length));
+  return before + '<span class="hl">' + matched + '</span>' + after;
+}
 
 function renderMarkBtn(){
   const b = $("markBtn");
@@ -844,16 +924,35 @@ function renderQuestion(){
   saveBank();
   $("qLabel").textContent = `第 ${idx + 1} / ${quizWords.length} 题`;
   $("qReview").textContent = `刷 ${currentWord.reviewCount} 遍`;
+
+  const qm = getQuizMode();
   const qw = $("qWord");
-  qw.textContent = currentWord.text;
-  applyQFont(qw, currentWord.text);
-  const ph = currentWord.phonetic || "";
+  qw.classList.remove("sm","xs","sentence");
+  let options;
+  const ph = (qm === "en2zh") ? (currentWord.phonetic || "") : "";
+
+  if(qm === "zh2en"){
+    qw.textContent = currentWord.meaning;
+    applyQFont(qw, currentWord.meaning);
+    currentCorrect = currentWord.text;
+    options = shuffle([currentWord.text, ...buildTextDistractors(currentWord)]);
+  } else if(qm === "sentence"){
+    qw.classList.add("sentence");
+    qw.innerHTML = highlightExample(currentWord.example || genExample(currentWord.text), currentWord.text);
+    currentCorrect = currentWord.meaning;
+    options = shuffle([currentWord.meaning, ...buildDistractors(currentWord)]);
+  } else {
+    qw.textContent = currentWord.text;
+    applyQFont(qw, currentWord.text);
+    currentCorrect = currentWord.meaning;
+    options = shuffle([currentWord.meaning, ...buildDistractors(currentWord)]);
+  }
+
   $("qPhonetic").textContent = ph;
   $("qPhonetic").style.display = ph ? "" : "none";
   renderMarkBtn();
   updateProgress();
 
-  const options = shuffle([currentWord.meaning, ...buildDistractors(currentWord)]);
   const box = $("options");
   box.innerHTML = "";
   const reveal = function(){
@@ -882,12 +981,12 @@ function renderQuestion(){
 function onChoose(btn, chosen){
   if(answered) return;
   answered = true;
-  lastCorrect = chosen === currentWord.meaning;
+  lastCorrect = chosen === currentCorrect;
 
   document.querySelectorAll(".opt").forEach(b => b.disabled = true);
   document.querySelectorAll(".opt").forEach(b => {
     const val = b.querySelector("span:last-child").textContent;
-    if(val === currentWord.meaning) b.classList.add("is-correct");
+    if(val === currentCorrect) b.classList.add("is-correct");
     else if(b === btn) b.classList.add("is-wrong");
     else b.classList.add("dim");
   });
@@ -911,7 +1010,7 @@ function onDontKnow(){
     document.querySelectorAll(".opt").forEach(b => b.disabled = true);
     document.querySelectorAll(".opt").forEach(b => {
       const val = b.querySelector("span:last-child").textContent;
-      if(val === currentWord.meaning) b.classList.add("is-correct");
+      if(val === currentCorrect) b.classList.add("is-correct");
       else b.classList.add("dim");
     });
     updateScore();
@@ -1024,6 +1123,10 @@ function initManageUnitFilter(){
 // ===================== 事件绑定 =====================
 $("modeWordBtn").addEventListener("click", () => setMode("word"));
 $("modePhraseBtn").addEventListener("click", () => setMode("phrase"));
+$("modeEn2zh").addEventListener("click", () => setQuizMode("en2zh"));
+$("modeZh2en").addEventListener("click", () => setQuizMode("zh2en"));
+$("modeSentence").addEventListener("click", () => setQuizMode("sentence"));
+$("refreshExampleBtn").addEventListener("click", refreshExamples);
 
 $("startBtn").addEventListener("click", startQuiz);
 $("markedBtn").addEventListener("click", startMarkedQuiz);
